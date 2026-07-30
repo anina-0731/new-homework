@@ -146,7 +146,7 @@
                         <div class="font-bold text-slate-800 text-sm">📺 看电视 / 玩游戏 30 分钟</div>
                         <div class="text-xs text-amber-700 font-semibold">耗费 30 积分</div>
                     </div>
-                    <button onclick="redeemReward('看电视/玩游戏30分钟', 10)" class="bg-amber-500 hover:bg-amber-600 text-white text-xs px-3 py-1.5 rounded-lg font-bold transition">兑换</button>
+                    <button onclick="redeemReward('看电视/玩游戏30分钟', 30)" class="bg-amber-500 hover:bg-amber-600 text-white text-xs px-3 py-1.5 rounded-lg font-bold transition">兑换</button>
                 </div>
 
                 <div class="flex justify-between items-center bg-amber-50 border border-amber-200 p-3 rounded-xl">
@@ -154,7 +154,7 @@
                         <div class="font-bold text-slate-800 text-sm">🍦 冰淇淋 / 想要的小零食</div>
                         <div class="text-xs text-amber-700 font-semibold">耗费 50 积分</div>
                     </div>
-                    <button onclick="redeemReward('冰淇淋/小零食', 15)" class="bg-amber-500 hover:bg-amber-600 text-white text-xs px-3 py-1.5 rounded-lg font-bold transition">兑换</button>
+                    <button onclick="redeemReward('冰淇淋/小零食', 50)" class="bg-amber-500 hover:bg-amber-600 text-white text-xs px-3 py-1.5 rounded-lg font-bold transition">兑换</button>
                 </div>
 
                 <div class="flex justify-between items-center bg-amber-50 border border-amber-200 p-3 rounded-xl">
@@ -162,7 +162,7 @@
                         <div class="font-bold text-slate-800 text-sm">🎁 自选小礼物一份</div>
                         <div class="text-xs text-amber-700 font-semibold">耗费 200 积分</div>
                     </div>
-                    <button onclick="redeemReward('自选心愿小礼物', 50)" class="bg-amber-500 hover:bg-amber-600 text-white text-xs px-3 py-1.5 rounded-lg font-bold transition">兑换</button>
+                    <button onclick="redeemReward('自选心愿小礼物', 200)" class="bg-amber-500 hover:bg-amber-600 text-white text-xs px-3 py-1.5 rounded-lg font-bold transition">兑换</button>
                 </div>
             </div>
         </div>
@@ -185,12 +185,20 @@
         // 1. 配置 Supabase 密钥
         // ==========================================
         const SUPABASE_URL = 'https://unaxtcdpivcsghnrlrfw.supabase.co';
-        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVuYXh0Y2RwaXZjc2dobnJscmZ3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODUzNTAzNDQsImV4cCI6MjEwMDkyNjM0NH0.9kiCZ6y5JN2mTn2cElrcJbKOv1CwzU5afZQqI4hq3e0'; // <-- ⚠️ 替换成你的 anon 密钥
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVuYXh0Y2RwaXZjc2dobnJscmZ3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODUzNTAzNDQsImV4cCI6MjEwMDkyNjM0NH0.9kiCZ6y5JN2mTn2cElrcJbKOv1CwzU5afZQqI4hq3e0';
 
         const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
         let currentimageBase64 = null;
         let globalTotalPoints = 0;
+
+        // 分数对应表
+        const ratingPointMap = {
+            '优秀': 5,
+            '不错哦': 3,
+            'okk': 1,
+            '不中嘞': -2
+        };
 
         window.onload = function() {
             fetchDataFromCloud();
@@ -343,20 +351,25 @@
         }
 
         // ==========================================
-        // 4. 批改与同步删除
+        // 4. 批改与同步删除（带积分扣除逻辑）
         // ==========================================
         async function rateHomework(id, rating, points) {
             const replyInput = document.getElementById(`replyInput-${id}`);
             const replyText = replyInput ? replyInput.value.trim() : '';
 
             try {
+                // 先查一下之前给过的分
+                const { data: oldRecord } = await supabaseClient.from('homework').select('rate').eq('id', id).single();
+                let oldPoints = oldRecord && oldRecord.rate ? (ratingPointMap[oldRecord.rate] || 0) : 0;
+
+                // 更新评价
                 await supabaseClient.from('homework').update({ rate: rating, reply: replyText, status: 'reviewed' }).eq('id', id);
 
-                // 更新总积分
-                let newScore = globalTotalPoints + points;
+                // 减去旧积分，加上新积分
+                let newScore = globalTotalPoints - oldPoints + points;
                 await supabaseClient.from('total_score').update({ score: newScore }).eq('id', 1);
 
-                alert(`批改完成！获得积分：${points > 0 ? '+' : ''}${points}`);
+                alert(`批改完成！评分：[${rating}]，积分变动：${points >= 0 ? '+' : ''}${points}`);
                 fetchDataFromCloud();
             } catch (err) {
                 alert("批改失败：" + err.message);
@@ -374,14 +387,34 @@
             }
         }
 
-        // 🗑️ 删除作业记录（同步 Supabase）
+        // 🗑️ 删除作业记录（自动同步扣除该条获得的积分）
         async function deleteHomeworkRecord(id) {
-            if (!confirm("确定要删除这条打卡记录吗？云端数据也将一并删除。")) return;
+            if (!confirm("确定要删除这条打卡记录吗？删除后该次获得的积分也将同步扣除！")) return;
 
             try {
-                const { error } = await supabaseClient.from('homework').delete().eq('id', id);
-                if (error) throw error;
-                alert("记录已彻底删除！");
+                // 1. 查询该条记录原本的评分
+                const { data: targetRecord, error: fetchErr } = await supabaseClient
+                    .from('homework')
+                    .select('rate')
+                    .eq('id', id)
+                    .single();
+
+                if (fetchErr) throw fetchErr;
+
+                // 2. 计算需要扣除/回退的积分
+                let awardedPoints = targetRecord && targetRecord.rate ? (ratingPointMap[targetRecord.rate] || 0) : 0;
+
+                // 3. 删除记录
+                const { error: deleteErr } = await supabaseClient.from('homework').delete().eq('id', id);
+                if (deleteErr) throw deleteErr;
+
+                // 4. 同步更新总积分
+                if (awardedPoints !== 0) {
+                    let newScore = globalTotalPoints - awardedPoints;
+                    await supabaseClient.from('total_score').update({ score: newScore }).eq('id', 1);
+                }
+
+                alert(`记录已删除！${awardedPoints > 0 ? `已从总积分中扣除 ${awardedPoints} 分。` : (awardedPoints < 0 ? `已回退 ${Math.abs(awardedPoints)} 分到总积分。` : '')}`);
                 fetchDataFromCloud();
             } catch (err) {
                 alert("删除失败：" + err.message);
