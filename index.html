@@ -140,7 +140,6 @@
             <p class="text-xs text-slate-500 mb-4">当前可用积分：<strong id="shopCurrentPoints" class="text-amber-600 text-base">0</strong> 分</p>
 
             <div class="space-y-3 max-h-80 overflow-y-auto">
-                <!-- 预设奖品 -->
                 <div class="flex justify-between items-center bg-amber-50 border border-amber-200 p-3 rounded-xl">
                     <div>
                         <div class="font-bold text-slate-800 text-sm">📺 看电视 / 玩游戏 30 分钟</div>
@@ -180,6 +179,50 @@
         </div>
     </div>
 
+    <!-- 🎨 图像放大与批改画板弹窗 -->
+    <div id="imageAnnotatorModal" class="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex flex-col hidden">
+        <div class="bg-slate-900 text-white p-3 flex justify-between items-center flex-wrap gap-2 border-b border-slate-700">
+            <div class="flex items-center gap-3">
+                <span class="font-bold text-sm flex items-center gap-1"><i class="fa-solid fa-pen-ruler text-indigo-400"></i> 图片放大与在线批改</span>
+                <!-- 工具栏 -->
+                <div class="flex items-center gap-2 bg-slate-800 px-3 py-1 rounded-xl text-xs">
+                    <label class="flex items-center gap-1 cursor-pointer">
+                        画笔颜色: <input type="color" id="brushColor" value="#ef4444" class="w-6 h-6 rounded border-0 bg-transparent cursor-pointer">
+                    </label>
+                    <label class="flex items-center gap-1 ml-2">
+                        粗细: 
+                        <select id="brushSize" class="bg-slate-700 text-white rounded px-1 py-0.5">
+                            <option value="3">细</option>
+                            <option value="6" selected>中</option>
+                            <option value="12">粗</option>
+                        </select>
+                    </label>
+                    <button onclick="setEraser()" id="eraserBtn" class="px-2 py-1 bg-slate-700 hover:bg-slate-600 rounded text-xs transition">橡皮擦</button>
+                    <button onclick="clearCanvasDrawings()" class="px-2 py-1 bg-slate-700 hover:bg-slate-600 rounded text-xs text-amber-300 transition">清空笔画</button>
+                </div>
+            </div>
+
+            <!-- 旋转控制与操作 -->
+            <div class="flex items-center gap-2">
+                <button onclick="rotateImage(-90)" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-xl text-xs transition" title="逆时针旋转">
+                    <i class="fa-solid fa-rotate-left"></i> 左转
+                </button>
+                <button onclick="rotateImage(90)" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-xl text-xs transition" title="顺时针旋转">
+                    <i class="fa-solid fa-rotate-right"></i> 右转
+                </button>
+                <button onclick="saveAnnotatedImage()" id="saveAnnotateBtn" class="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-500 font-bold rounded-xl text-xs shadow transition">
+                    <i class="fa-solid fa-check"></i> 保存批改结果
+                </button>
+                <button onclick="closeAnnotatorModal()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-xl text-xs text-slate-300">✕ 关闭</button>
+            </div>
+        </div>
+
+        <!-- 画布显示区域 -->
+        <div class="flex-1 overflow-auto p-4 flex items-center justify-center relative select-none">
+            <canvas id="annotationCanvas" class="max-w-full max-h-[80vh] shadow-2xl bg-slate-900 border border-slate-700 rounded-lg cursor-crosshair"></canvas>
+        </div>
+    </div>
+
     <script>
         // ==========================================
         // 1. 配置 Supabase 密钥
@@ -192,7 +235,6 @@
         let currentimageBase64 = null;
         let globalTotalPoints = 0;
 
-        // 分数对应表
         const ratingPointMap = {
             '优秀': 5,
             '不错哦': 3,
@@ -202,7 +244,8 @@
 
         window.onload = function() {
             fetchDataFromCloud();
-            setInterval(fetchDataFromCloud, 20000); // 20秒自动刷新
+            setInterval(fetchDataFromCloud, 20000);
+            initCanvasEvents();
         };
 
         // ==========================================
@@ -210,7 +253,6 @@
         // ==========================================
         async function fetchDataFromCloud() {
             try {
-                // A. 拉取总积分
                 const { data: scoreData } = await supabaseClient.from('total_score').select('score').eq('id', 1).single();
                 if (scoreData) {
                     globalTotalPoints = scoreData.score;
@@ -218,11 +260,9 @@
                     document.getElementById('shopCurrentPoints').innerText = globalTotalPoints;
                 }
 
-                // B. 拉取作业记录
                 const { data: records, error } = await supabaseClient.from('homework').select('*').order('created_at', { ascending: false });
                 if (error) throw error;
 
-                // 计算打卡天数（按不同的日期去重计数，一天多次提交只算1天）
                 if (records) {
                     const uniqueDays = new Set(records.map(r => new Date(r.created_at).toLocaleDateString('zh-CN')));
                     document.getElementById('streakDays').innerText = uniqueDays.size;
@@ -230,10 +270,7 @@
                     document.getElementById('streakDays').innerText = 0;
                 }
 
-                // C. 渲染作业记录列表
                 renderRecordList(records);
-
-                // D. 拉取并渲染兑换列表
                 fetchRedemptions();
 
             } catch (err) {
@@ -274,14 +311,21 @@
                         </div>
 
                         <p class="text-sm text-slate-700 whitespace-pre-line">${item.content || '(无文字内容)'}</p>
-                        ${item.image_url ? `<img src="${item.image_url}" class="max-h-48 rounded-lg border border-slate-200 object-cover mt-2 cursor-pointer" onclick="window.open('${item.image_url}')" title="点击查看大图">` : ''}
+                        ${item.image_url ? `
+                            <div class="relative group w-fit">
+                                <img src="${item.image_url}" class="max-h-48 rounded-lg border border-slate-200 object-cover cursor-pointer group-hover:opacity-90 transition" onclick="openAnnotatorModal(${item.id}, '${encodeURIComponent(item.image_url)}')">
+                                <div class="absolute bottom-2 right-2 bg-black/60 text-white text-[10px] px-2 py-0.5 rounded-full backdrop-blur-sm pointer-events-none">
+                                    <i class="fa-solid fa-magnifying-glass-plus"></i> 点击放大 / 批改
+                                </div>
+                            </div>
+                        ` : ''}
 
                         ${item.reply ? `
                             <div class="bg-indigo-50 border-l-4 border-indigo-500 p-3 rounded-r-xl text-sm mt-2">
                                 <div class="font-semibold text-indigo-900 mb-1 flex items-center gap-1">
                                     <i class="fa-solid fa-comment-dots"></i> 家长评语：
                                 </div>
-                                <p class="text-indigo-800">${item.reply}</p>
+                                <p class="text-indigo-800 whitespace-pre-line">${item.reply}</p>
                             </div>
                         ` : ''}
 
@@ -351,21 +395,18 @@
         }
 
         // ==========================================
-        // 4. 批改与同步删除（带积分扣除逻辑）
+        // 4. 批改与同步删除
         // ==========================================
         async function rateHomework(id, rating, points) {
             const replyInput = document.getElementById(`replyInput-${id}`);
             const replyText = replyInput ? replyInput.value.trim() : '';
 
             try {
-                // 先查一下之前给过的分
                 const { data: oldRecord } = await supabaseClient.from('homework').select('rate').eq('id', id).single();
                 let oldPoints = oldRecord && oldRecord.rate ? (ratingPointMap[oldRecord.rate] || 0) : 0;
 
-                // 更新评价
                 await supabaseClient.from('homework').update({ rate: rating, reply: replyText, status: 'reviewed' }).eq('id', id);
 
-                // 减去旧积分，加上新积分
                 let newScore = globalTotalPoints - oldPoints + points;
                 await supabaseClient.from('total_score').update({ score: newScore }).eq('id', 1);
 
@@ -387,12 +428,10 @@
             }
         }
 
-        // 🗑️ 删除作业记录（自动同步扣除该条获得的积分）
         async function deleteHomeworkRecord(id) {
             if (!confirm("确定要删除这条打卡记录吗？删除后该次获得的积分也将同步扣除！")) return;
 
             try {
-                // 1. 查询该条记录原本的评分
                 const { data: targetRecord, error: fetchErr } = await supabaseClient
                     .from('homework')
                     .select('rate')
@@ -401,14 +440,11 @@
 
                 if (fetchErr) throw fetchErr;
 
-                // 2. 计算需要扣除/回退的积分
                 let awardedPoints = targetRecord && targetRecord.rate ? (ratingPointMap[targetRecord.rate] || 0) : 0;
 
-                // 3. 删除记录
                 const { error: deleteErr } = await supabaseClient.from('homework').delete().eq('id', id);
                 if (deleteErr) throw deleteErr;
 
-                // 4. 同步更新总积分
                 if (awardedPoints !== 0) {
                     let newScore = globalTotalPoints - awardedPoints;
                     await supabaseClient.from('total_score').update({ score: newScore }).eq('id', 1);
@@ -422,7 +458,170 @@
         }
 
         // ==========================================
-        // 5. 🛍️ 商城与兑换/核销逻辑
+        // 5. 🎨 图片放大、旋转与画板批改逻辑
+        // ==========================================
+        let currentRecordId = null;
+        let originalImg = new Image();
+        let rotationDegree = 0;
+        let isDrawing = false;
+        let isEraser = false;
+        let canvas, ctx;
+
+        function initCanvasEvents() {
+            canvas = document.getElementById('annotationCanvas');
+            ctx = canvas.getContext('2d');
+
+            function getPos(e) {
+                const rect = canvas.getBoundingClientRect();
+                const scaleX = canvas.width / rect.width;
+                const scaleY = canvas.height / rect.height;
+                const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+                return {
+                    x: (clientX - rect.left) * scaleX,
+                    y: (clientY - rect.top) * scaleY
+                };
+            }
+
+            function startDraw(e) {
+                isDrawing = true;
+                const pos = getPos(e);
+                ctx.beginPath();
+                ctx.moveTo(pos.x, pos.y);
+            }
+
+            function draw(e) {
+                if (!isDrawing) return;
+                e.preventDefault();
+                const pos = getPos(e);
+
+                ctx.lineWidth = document.getElementById('brushSize').value;
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+
+                if (isEraser) {
+                    ctx.globalCompositeOperation = 'destination-out';
+                    ctx.lineWidth = document.getElementById('brushSize').value * 3;
+                } else {
+                    ctx.globalCompositeOperation = 'source-over';
+                    ctx.strokeStyle = document.getElementById('brushColor').value;
+                }
+
+                ctx.lineTo(pos.x, pos.y);
+                ctx.stroke();
+            }
+
+            function stopDraw() {
+                isDrawing = false;
+            }
+
+            canvas.addEventListener('mousedown', startDraw);
+            canvas.addEventListener('mousemove', draw);
+            canvas.addEventListener('mouseup', stopDraw);
+            canvas.addEventListener('mouseleave', stopDraw);
+
+            canvas.addEventListener('touchstart', startDraw, { passive: false });
+            canvas.addEventListener('touchmove', draw, { passive: false });
+            canvas.addEventListener('touchend', stopDraw);
+        }
+
+        function openAnnotatorModal(id, encodedImgUrl) {
+            currentRecordId = id;
+            rotationDegree = 0;
+            isEraser = false;
+            document.getElementById('eraserBtn').classList.remove('bg-indigo-600', 'text-white');
+
+            const imgUrl = decodeURIComponent(encodedImgUrl);
+            originalImg = new Image();
+            originalImg.crossOrigin = 'Anonymous';
+            originalImg.onload = function() {
+                renderCanvasWithRotation();
+                document.getElementById('imageAnnotatorModal').classList.remove('hidden');
+            };
+            originalImg.src = imgUrl;
+        }
+
+        function renderCanvasWithRotation() {
+            const rad = (rotationDegree * Math.PI) / 180;
+            const is90or270 = Math.abs(rotationDegree % 180) === 90;
+
+            const w = is90or270 ? originalImg.height : originalImg.width;
+            const h = is90or270 ? originalImg.width : originalImg.height;
+
+            canvas.width = w;
+            canvas.height = h;
+
+            ctx.save();
+            ctx.translate(w / 2, h / 2);
+            ctx.rotate(rad);
+            ctx.drawImage(originalImg, -originalImg.width / 2, -originalImg.height / 2);
+            ctx.restore();
+        }
+
+        function rotateImage(deg) {
+            rotationDegree = (rotationDegree + deg) % 360;
+            renderCanvasWithRotation();
+        }
+
+        function setEraser() {
+            isEraser = !isEraser;
+            const eraserBtn = document.getElementById('eraserBtn');
+            if (isEraser) {
+                eraserBtn.classList.add('bg-indigo-600', 'text-white');
+            } else {
+                eraserBtn.classList.remove('bg-indigo-600', 'text-white');
+            }
+        }
+
+        function clearCanvasDrawings() {
+            renderCanvasWithRotation();
+        }
+
+        async function saveAnnotatedImage() {
+            const btn = document.getElementById('saveAnnotateBtn');
+            btn.disabled = true;
+            btn.innerText = "正在保存...";
+
+            try {
+                // 导出手绘批改后的 Base64 图片
+                const annotatedBase64 = canvas.toDataURL('image/jpeg', 0.85);
+
+                // 查询现有评语，避免覆盖原有文字
+                const { data: record } = await supabaseClient.from('homework').select('reply').eq('id', currentRecordId).single();
+                let existingReply = record ? (record.reply || '') : '';
+                
+                // 将批改后的图片嵌入评语展示（用 HTML 图片标记或者更新主图）
+                let updatedReply = existingReply ? `${existingReply}\n[已提交批改图片附件]` : '家长已对作业完成在线批改';
+
+                // 将原图片更新为带批改痕迹的新图
+                const { error } = await supabaseClient
+                    .from('homework')
+                    .update({ 
+                        image_url: annotatedBase64,
+                        reply: updatedReply,
+                        status: 'reviewed'
+                    })
+                    .eq('id', currentRecordId);
+
+                if (error) throw error;
+
+                alert("🎉 作业批改保存成功！");
+                closeAnnotatorModal();
+                fetchDataFromCloud();
+            } catch (err) {
+                alert("保存失败：" + err.message);
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = `<i class="fa-solid fa-check"></i> 保存批改结果`;
+            }
+        }
+
+        function closeAnnotatorModal() {
+            document.getElementById('imageAnnotatorModal').classList.add('hidden');
+        }
+
+        // ==========================================
+        // 6. 🛍️ 商城与兑换/核销逻辑
         // ==========================================
         function openShopModal() {
             document.getElementById('shopModal').classList.remove('hidden');
@@ -432,7 +631,6 @@
             document.getElementById('shopModal').classList.add('hidden');
         }
 
-        // 兑换奖品
         async function redeemReward(itemName, cost) {
             if (globalTotalPoints < cost) {
                 alert(`积分不足哦！兑换【${itemName}】需要 ${cost} 积分，你当前只有 ${globalTotalPoints} 积分。`);
@@ -442,11 +640,9 @@
             if (!confirm(`确定要消耗 ${cost} 积分兑换【${itemName}】吗？`)) return;
 
             try {
-                // 1. 扣除积分
                 let newScore = globalTotalPoints - cost;
                 await supabaseClient.from('total_score').update({ score: newScore }).eq('id', 1);
 
-                // 2. 插入兑换记录
                 await supabaseClient.from('redemptions').insert([{
                     item_name: itemName,
                     cost_points: cost,
@@ -461,7 +657,6 @@
             }
         }
 
-        // 拉取兑换列表
         async function fetchRedemptions() {
             try {
                 const { data, error } = await supabaseClient.from('redemptions').select('*').order('created_at', { ascending: false });
@@ -493,7 +688,6 @@
             }
         }
 
-        // 家长核销兑换
         async function completeRedemption(id) {
             try {
                 const { error } = await supabaseClient.from('redemptions').update({ status: 'completed' }).eq('id', id);
@@ -505,7 +699,6 @@
             }
         }
 
-        // 图片辅助工具
         function previewImage(event) {
             const file = event.target.files[0];
             if (file) {
