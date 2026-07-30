@@ -178,9 +178,9 @@
         </div>
     </div>
 
-    <!-- 🎨 图像放大与批改画板弹窗（支持缩放、橡皮擦修复、撤回、文字批注） -->
+    <!-- 🎨 图像放大与多图层批改画板弹窗 -->
     <div id="imageAnnotatorModal" class="fixed inset-0 bg-black/90 backdrop-blur-md z-50 flex flex-col hidden select-none">
-        <!-- 顶部工具栏 -->
+        <!-- 顶部主工具栏 -->
         <div class="bg-slate-900 text-white px-4 py-2.5 flex justify-between items-center flex-wrap gap-2 border-b border-slate-700">
             <div class="flex items-center gap-3 flex-wrap">
                 <span class="font-bold text-sm flex items-center gap-1.5 text-indigo-400">
@@ -190,52 +190,64 @@
                 <!-- 模式切换 -->
                 <div class="flex bg-slate-800 p-0.5 rounded-xl border border-slate-700">
                     <button id="modeDrawBtn" onclick="setToolMode('draw')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-indigo-600 text-white transition">
-                        <i class="fa-solid fa-pen"></i> 画笔
+                        <i class="fa-solid fa-pen"></i> 画笔 (图层1)
                     </button>
                     <button id="modeTextBtn" onclick="setToolMode('text')" class="px-2.5 py-1 rounded-lg text-xs font-medium hover:bg-slate-700 text-slate-300 transition">
-                        <i class="fa-solid fa-font"></i> 文字批注
+                        <i class="fa-solid fa-font"></i> 文字批注 (图层2)
                     </button>
                     <button id="modeEraserBtn" onclick="setToolMode('eraser')" class="px-2.5 py-1 rounded-lg text-xs font-medium hover:bg-slate-700 text-slate-300 transition">
-                        <i class="fa-solid fa-eraser"></i> 橡皮擦
+                        <i class="fa-solid fa-eraser"></i> 橡皮擦 (画笔图层)
                     </button>
                 </div>
 
-                <!-- 样式属性选择 -->
+                <!-- 通用通用属性栏 -->
                 <div class="flex items-center gap-2 bg-slate-800 px-3 py-1 rounded-xl text-xs border border-slate-700">
                     <label class="flex items-center gap-1 cursor-pointer">
-                        颜色: <input type="color" id="brushColor" value="#ef4444" class="w-5 h-5 rounded border-0 bg-transparent cursor-pointer">
+                        颜色: <input type="color" id="brushColor" value="#ef4444" onchange="onColorChange(this.value)" class="w-5 h-5 rounded border-0 bg-transparent cursor-pointer">
                     </label>
                     <span class="text-slate-600">|</span>
-                    <label class="flex items-center gap-1">
-                        大小: 
+                    <!-- 画笔粗细 -->
+                    <div id="brushSizeBox" class="flex items-center gap-1">
+                        笔触: 
                         <select id="brushSize" class="bg-slate-700 text-white rounded px-1.5 py-0.5 focus:outline-none">
                             <option value="3">细</option>
                             <option value="6" selected>中</option>
                             <option value="12">粗</option>
                             <option value="20">特粗</option>
                         </select>
-                    </label>
+                    </div>
+                    <!-- 文字字号大小 -->
+                    <div id="fontSizeBox" class="flex items-center gap-1 hidden">
+                        字号: 
+                        <input type="number" id="fontSizeInput" value="24" min="12" max="100" onchange="onFontSizeChange(this.value)" class="w-12 bg-slate-700 text-white rounded px-1.5 py-0.5 text-center focus:outline-none"> px
+                    </div>
                 </div>
 
-                <!-- 历史与清空 -->
-                <div class="flex items-center gap-1">
-                    <button onclick="undoDraw()" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 rounded-xl text-xs border border-slate-700 transition" title="撤回上一步">
-                        <i class="fa-solid fa-rotate-left"></i> 撤回
+                <!-- 选中文本控制栏（当选中文字时显示） -->
+                <div id="selectedTextControl" class="hidden flex items-center gap-2 bg-amber-500/20 border border-amber-500/50 px-3 py-1 rounded-xl text-xs text-amber-200">
+                    <span class="font-bold">已选文字:</span>
+                    <button onclick="editSelectedTextContent()" class="bg-amber-600 hover:bg-amber-500 text-white px-2 py-0.5 rounded transition">
+                        <i class="fa-solid fa-pen-to-square"></i> 修改内容
                     </button>
-                    <button onclick="clearCanvasDrawings()" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 rounded-xl text-xs text-amber-300 border border-slate-700 transition">
-                        <i class="fa-solid fa-trash-can"></i> 清空
+                    <button onclick="deleteSelectedText()" class="bg-red-600 hover:bg-red-500 text-white px-2 py-0.5 rounded transition">
+                        <i class="fa-solid fa-trash"></i> 删除文本
                     </button>
                 </div>
+
+                <!-- 清空 -->
+                <button onclick="clearCanvasDrawings()" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 rounded-xl text-xs text-amber-300 border border-slate-700 transition">
+                    <i class="fa-solid fa-trash-can"></i> 重置批改
+                </button>
             </div>
 
             <!-- 右侧控制：旋转、缩放与保存 -->
             <div class="flex items-center gap-2">
                 <!-- 视图缩放工具栏 -->
                 <div class="flex items-center bg-slate-800 rounded-xl border border-slate-700 p-0.5 text-xs">
-                    <button onclick="changeZoom(-0.15)" class="px-2 py-1 hover:bg-slate-700 rounded-l-lg" title="缩小">-</button>
+                    <button onclick="changeZoom(-0.1)" class="px-2 py-1 hover:bg-slate-700 rounded-l-lg" title="缩小">-</button>
                     <span id="zoomPercent" class="px-2 font-mono text-[11px] text-slate-300">100%</span>
-                    <button onclick="changeZoom(0.15)" class="px-2 py-1 hover:bg-slate-700 rounded-r-lg" title="放大">+</button>
-                    <button onclick="resetZoom()" class="px-2 py-1 text-indigo-300 hover:bg-slate-700 border-l border-slate-700" title="适应屏幕">重置</button>
+                    <button onclick="changeZoom(0.1)" class="px-2 py-1 hover:bg-slate-700 rounded-r-lg" title="放大">+</button>
+                    <button onclick="fitImageToScreen()" class="px-2 py-1 text-indigo-300 hover:bg-slate-700 border-l border-slate-700" title="自适应屏幕">适应屏幕</button>
                 </div>
 
                 <!-- 旋转 -->
@@ -253,10 +265,15 @@
             </div>
         </div>
 
-        <!-- 画布中心显示区域（支持滚轮/手势/长拖拽） -->
-        <div id="canvasViewport" class="flex-1 overflow-auto p-6 flex items-center justify-center relative cursor-grab active:cursor-grabbing bg-slate-950">
+        <!-- 画布视口区域 -->
+        <div id="canvasViewport" class="flex-1 overflow-auto p-4 flex items-center justify-center relative bg-slate-950">
             <div id="canvasContainer" class="relative inline-block transition-transform duration-75 origin-center shadow-2xl">
-                <canvas id="annotationCanvas" class="rounded-lg border border-slate-800 bg-black"></canvas>
+                <!-- 底部：作业原图 Canvas -->
+                <canvas id="bgCanvas" class="rounded-lg border border-slate-800 bg-black block"></canvas>
+                <!-- 图层 1：画笔手绘 Canvas -->
+                <canvas id="drawingCanvas" class="absolute inset-0 rounded-lg pointer-events-none"></canvas>
+                <!-- 图层 2：文字批注 Canvas (响应点击) -->
+                <canvas id="textCanvas" class="absolute inset-0 rounded-lg cursor-crosshair"></canvas>
             </div>
         </div>
     </div>
@@ -496,7 +513,7 @@
         }
 
         // ==========================================
-        // 5. 🎨 改进版图片查看放大、旋转、文字批注、撤回与橡皮擦逻辑
+        // 5. 🎨 重构：三图层独立架构（底图 / 画笔 / 文字）
         // ==========================================
         let currentRecordId = null;
         let originalImg = new Image();
@@ -505,17 +522,27 @@
         let toolMode = 'draw'; // 'draw' | 'text' | 'eraser'
         let isDrawing = false;
         
-        let canvas, ctx;
-        let historyStack = []; // 用于实现撤回 (Undo)
+        let bgCanvas, bgCtx;           // 底层：背景图片
+        let drawingCanvas, drawCtx;   // 图层1：手绘画笔
+        let textCanvas, textCtx;       // 图层2：文字批注
+
+        let textAnnotations = [];     // 存储所有文字批注对象 { id, text, x, y, color, size }
+        let selectedTextId = null;    // 当前选中的文字批注 ID
 
         function initCanvasEvents() {
-            canvas = document.getElementById('annotationCanvas');
-            ctx = canvas.getContext('2d');
+            bgCanvas = document.getElementById('bgCanvas');
+            bgCtx = bgCanvas.getContext('2d');
+
+            drawingCanvas = document.getElementById('drawingCanvas');
+            drawCtx = drawingCanvas.getContext('2d');
+
+            textCanvas = document.getElementById('textCanvas');
+            textCtx = textCanvas.getContext('2d');
 
             function getCanvasPos(e) {
-                const rect = canvas.getBoundingClientRect();
-                const scaleX = canvas.width / rect.width;
-                const scaleY = canvas.height / rect.height;
+                const rect = textCanvas.getBoundingClientRect();
+                const scaleX = textCanvas.width / rect.width;
+                const scaleY = textCanvas.height / rect.height;
                 const clientX = e.touches ? e.touches[0].clientX : e.clientX;
                 const clientY = e.touches ? e.touches[0].clientY : e.clientY;
                 return {
@@ -524,158 +551,276 @@
                 };
             }
 
-            function startDraw(e) {
+            function handleStart(e) {
+                const pos = getCanvasPos(e);
+
                 if (toolMode === 'text') {
-                    const pos = getCanvasPos(e);
-                    addTextAnnotation(pos.x, pos.y);
+                    // 检查是否点击了已有的文字框
+                    const clickedIndex = textAnnotations.findIndex(item => {
+                        textCtx.font = `bold ${item.size}px sans-serif`;
+                        const metrics = textCtx.measureText(item.text);
+                        const textWidth = metrics.width;
+                        const textHeight = item.size;
+                        return pos.x >= item.x - 5 && pos.x <= item.x + textWidth + 5 &&
+                               pos.y >= item.y - textHeight && pos.y <= item.y + 10;
+                    });
+
+                    if (clickedIndex !== -1) {
+                        selectedTextId = textAnnotations[clickedIndex].id;
+                        // 同步顶部样式控制器
+                        document.getElementById('brushColor').value = textAnnotations[clickedIndex].color;
+                        document.getElementById('fontSizeInput').value = textAnnotations[clickedIndex].size;
+                        renderTextCanvas();
+                        return;
+                    }
+
+                    // 如果没点到已有文字，新建一段文字
+                    selectedTextId = null;
+                    const text = prompt("请输入要添加到作业上的批注文字：");
+                    if (text && text.trim() !== '') {
+                        const newAnno = {
+                            id: Date.now(),
+                            text: text.trim(),
+                            x: pos.x,
+                            y: pos.y,
+                            color: document.getElementById('brushColor').value,
+                            size: parseInt(document.getElementById('fontSizeInput').value, 10) || 24
+                        };
+                        textAnnotations.push(newAnno);
+                        selectedTextId = newAnno.id;
+                        renderTextCanvas();
+                    } else {
+                        renderTextCanvas();
+                    }
                     return;
                 }
 
-                isDrawing = true;
-                pushHistory(); // 绘制前入栈记录状态
-                const pos = getCanvasPos(e);
+                // 画笔模式 & 橡皮擦模式
+                selectedTextId = null;
+                renderTextCanvas();
 
-                ctx.beginPath();
-                ctx.moveTo(pos.x, pos.y);
+                isDrawing = true;
+                drawCtx.beginPath();
+                drawCtx.moveTo(pos.x, pos.y);
             }
 
-            function draw(e) {
+            function handleMove(e) {
                 if (!isDrawing) return;
                 e.preventDefault();
                 const pos = getCanvasPos(e);
-
                 const size = parseInt(document.getElementById('brushSize').value, 10);
 
                 if (toolMode === 'eraser') {
-                    // 修正橡皮擦：重新绘制旋转背景，再用透明遮罩擦除
-                    ctx.save();
-                    ctx.globalCompositeOperation = 'destination-out';
-                    ctx.lineWidth = size * 4;
-                    ctx.lineCap = 'round';
-                    ctx.lineJoin = 'round';
-                    ctx.lineTo(pos.x, pos.y);
-                    ctx.stroke();
-                    ctx.restore();
-                } else {
-                    ctx.save();
-                    ctx.globalCompositeOperation = 'source-over';
-                    ctx.lineWidth = size;
-                    ctx.lineCap = 'round';
-                    ctx.lineJoin = 'round';
-                    ctx.strokeStyle = document.getElementById('brushColor').value;
-                    ctx.lineTo(pos.x, pos.y);
-                    ctx.stroke();
-                    ctx.restore();
+                    // 橡皮擦只作用于图层1 (Drawing Canvas)
+                    drawCtx.save();
+                    drawCtx.globalCompositeOperation = 'destination-out';
+                    drawCtx.lineWidth = size * 4;
+                    drawCtx.lineCap = 'round';
+                    drawCtx.lineJoin = 'round';
+                    drawCtx.lineTo(pos.x, pos.y);
+                    drawCtx.stroke();
+                    drawCtx.restore();
+                } else if (toolMode === 'draw') {
+                    drawCtx.save();
+                    drawCtx.globalCompositeOperation = 'source-over';
+                    drawCtx.lineWidth = size;
+                    drawCtx.lineCap = 'round';
+                    drawCtx.lineJoin = 'round';
+                    drawCtx.strokeStyle = document.getElementById('brushColor').value;
+                    drawCtx.lineTo(pos.x, pos.y);
+                    drawCtx.stroke();
+                    drawCtx.restore();
                 }
             }
 
-            function stopDraw() {
+            function handleEnd() {
                 isDrawing = false;
             }
 
-            canvas.addEventListener('mousedown', startDraw);
-            canvas.addEventListener('mousemove', draw);
-            canvas.addEventListener('mouseup', stopDraw);
-            canvas.addEventListener('mouseleave', stopDraw);
+            textCanvas.addEventListener('mousedown', handleStart);
+            textCanvas.addEventListener('mousemove', handleMove);
+            textCanvas.addEventListener('mouseup', handleEnd);
+            textCanvas.addEventListener('mouseleave', handleEnd);
 
-            canvas.addEventListener('touchstart', startDraw, { passive: false });
-            canvas.addEventListener('touchmove', draw, { passive: false });
-            canvas.addEventListener('touchend', stopDraw);
+            textCanvas.addEventListener('touchstart', handleStart, { passive: false });
+            textCanvas.addEventListener('touchmove', handleMove, { passive: false });
+            textCanvas.addEventListener('touchend', handleEnd);
         }
 
-        // 保存历史步骤
-        function pushHistory() {
-            if (historyStack.length > 20) historyStack.shift(); // 保留近 20 步
-            historyStack.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
-        }
-
-        // 撤回功能
-        function undoDraw() {
-            if (historyStack.length > 0) {
-                const previousState = historyStack.pop();
-                ctx.putImageData(previousState, 0, 0);
-            } else {
-                renderCanvasBaseImage();
-            }
-        }
-
-        // 设置工具模式 (画笔 / 文字 / 橡皮擦)
+        // 设置当前模式
         function setToolMode(mode) {
             toolMode = mode;
             const drawBtn = document.getElementById('modeDrawBtn');
             const textBtn = document.getElementById('modeTextBtn');
             const eraserBtn = document.getElementById('modeEraserBtn');
+            const brushSizeBox = document.getElementById('brushSizeBox');
+            const fontSizeBox = document.getElementById('fontSizeBox');
 
             [drawBtn, textBtn, eraserBtn].forEach(b => b.className = "px-2.5 py-1 rounded-lg text-xs font-medium hover:bg-slate-700 text-slate-300 transition");
 
-            if (mode === 'draw') drawBtn.className = "px-2.5 py-1 rounded-lg text-xs font-medium bg-indigo-600 text-white transition";
-            if (mode === 'text') textBtn.className = "px-2.5 py-1 rounded-lg text-xs font-medium bg-indigo-600 text-white transition";
-            if (mode === 'eraser') eraserBtn.className = "px-2.5 py-1 rounded-lg text-xs font-medium bg-indigo-600 text-white transition";
+            if (mode === 'draw') {
+                drawBtn.className = "px-2.5 py-1 rounded-lg text-xs font-medium bg-indigo-600 text-white transition";
+                brushSizeBox.classList.remove('hidden');
+                fontSizeBox.classList.add('hidden');
+            } else if (mode === 'text') {
+                textBtn.className = "px-2.5 py-1 rounded-lg text-xs font-medium bg-indigo-600 text-white transition";
+                brushSizeBox.classList.add('hidden');
+                fontSizeBox.classList.remove('hidden');
+            } else if (mode === 'eraser') {
+                eraserBtn.className = "px-2.5 py-1 rounded-lg text-xs font-medium bg-indigo-600 text-white transition";
+                brushSizeBox.classList.remove('hidden');
+                fontSizeBox.classList.add('hidden');
+            }
         }
 
-        // 添加文字批注
-        function addTextAnnotation(x, y) {
-            const text = prompt("请输入要放置在图片上的批注文字：");
-            if (!text || text.trim() === '') return;
-
-            pushHistory();
-
-            const color = document.getElementById('brushColor').value;
-            const sizeMultiplier = parseInt(document.getElementById('brushSize').value, 10);
-            const fontSize = Math.max(18, sizeMultiplier * 4);
-
-            ctx.save();
-            ctx.font = `bold ${fontSize}px sans-serif`;
-            ctx.fillStyle = color;
-            ctx.shadowColor = 'rgba(0, 0, 0, 0.6)';
-            ctx.shadowBlur = 4;
-            ctx.fillText(text.trim(), x, y);
-            ctx.restore();
+        // 颜色变动回调
+        function onColorChange(newColor) {
+            if (selectedTextId !== null) {
+                const target = textAnnotations.find(t => t.id === selectedTextId);
+                if (target) {
+                    target.color = newColor;
+                    renderTextCanvas();
+                }
+            }
         }
 
+        // 字号变动回调
+        function onFontSizeChange(newSize) {
+            const sizeVal = parseInt(newSize, 10) || 24;
+            if (selectedTextId !== null) {
+                const target = textAnnotations.find(t => t.id === selectedTextId);
+                if (target) {
+                    target.size = sizeVal;
+                    renderTextCanvas();
+                }
+            }
+        }
+
+        // 动态渲染图层 2 (文字图层)
+        function renderTextCanvas() {
+            textCtx.clearRect(0, 0, textCanvas.width, textCanvas.height);
+
+            const selectedControl = document.getElementById('selectedTextControl');
+            let hasSelection = false;
+
+            textAnnotations.forEach(item => {
+                textCtx.save();
+                textCtx.font = `bold ${item.size}px sans-serif`;
+
+                // 若被选中，画半透明虚线选中框
+                if (item.id === selectedTextId) {
+                    hasSelection = true;
+                    const metrics = textCtx.measureText(item.text);
+                    const textWidth = metrics.width;
+                    const textHeight = item.size;
+
+                    textCtx.strokeStyle = '#f59e0b';
+                    textCtx.lineWidth = 2;
+                    textCtx.setLineDash([4, 4]);
+                    textCtx.strokeRect(item.x - 4, item.y - textHeight - 2, textWidth + 8, textHeight + 8);
+                }
+
+                textCtx.fillStyle = item.color;
+                textCtx.shadowColor = 'rgba(0, 0, 0, 0.6)';
+                textCtx.shadowBlur = 4;
+                textCtx.fillText(item.text, item.x, item.y);
+                textCtx.restore();
+            });
+
+            if (hasSelection) {
+                selectedControl.classList.remove('hidden');
+            } else {
+                selectedControl.classList.add('hidden');
+            }
+        }
+
+        // 编辑已选文字内容
+        function editSelectedTextContent() {
+            if (selectedTextId === null) return;
+            const target = textAnnotations.find(t => t.id === selectedTextId);
+            if (!target) return;
+
+            const newText = prompt("修改文字批注内容：", target.text);
+            if (newText !== null && newText.trim() !== '') {
+                target.text = newText.trim();
+                renderTextCanvas();
+            }
+        }
+
+        // 删除已选文字框
+        function deleteSelectedText() {
+            if (selectedTextId === null) return;
+            textAnnotations = textAnnotations.filter(t => t.id !== selectedTextId);
+            selectedTextId = null;
+            renderTextCanvas();
+        }
+
+        // 打开弹窗并渲染各图层
         function openAnnotatorModal(id, encodedImgUrl) {
             currentRecordId = id;
             rotationDegree = 0;
-            currentZoom = 1.0;
-            historyStack = [];
+            textAnnotations = [];
+            selectedTextId = null;
             setToolMode('draw');
 
             const imgUrl = decodeURIComponent(encodedImgUrl);
             originalImg = new Image();
             originalImg.crossOrigin = 'Anonymous';
             originalImg.onload = function() {
-                renderCanvasBaseImage();
-                updateContainerTransform();
+                resizeAndInitLayers();
+                fitImageToScreen(); // 关键 1：自动适配屏视口，留有预留边距
                 document.getElementById('imageAnnotatorModal').classList.remove('hidden');
             };
             originalImg.src = imgUrl;
         }
 
-        // 基础画板初始化（处理旋转与清晰度适配）
-        function renderCanvasBaseImage() {
+        // 初始化三层 Canvas 尺寸
+        function resizeAndInitLayers() {
             const is90or270 = Math.abs(rotationDegree % 180) === 90;
             const w = is90or270 ? originalImg.height : originalImg.width;
             const h = is90or270 ? originalImg.width : originalImg.height;
 
-            canvas.width = w;
-            canvas.height = h;
+            [bgCanvas, drawingCanvas, textCanvas].forEach(c => {
+                c.width = w;
+                c.height = h;
+            });
 
+            // 绘制底图
             const rad = (rotationDegree * Math.PI) / 180;
-            ctx.save();
-            ctx.translate(w / 2, h / 2);
-            ctx.rotate(rad);
-            ctx.drawImage(originalImg, -originalImg.width / 2, -originalImg.height / 2);
-            ctx.restore();
+            bgCtx.save();
+            bgCtx.clearRect(0, 0, w, h);
+            bgCtx.translate(w / 2, h / 2);
+            bgCtx.rotate(rad);
+            bgCtx.drawImage(originalImg, -originalImg.width / 2, -originalImg.height / 2);
+            bgCtx.restore();
+
+            // 清空画笔与文字
+            drawCtx.clearRect(0, 0, w, h);
+            renderTextCanvas();
+        }
+
+        // 关键 1：计算最佳缩放比例，让图片上下离屏边缘留有少量边距，不超出溢出
+        function fitImageToScreen() {
+            const viewport = document.getElementById('canvasViewport');
+            const availableW = viewport.clientWidth - 40;  // 左右留边距
+            const availableH = viewport.clientHeight - 40; // 上下留边距
+
+            const imgW = bgCanvas.width;
+            const imgH = bgCanvas.height;
+
+            if (!imgW || !imgH) return;
+
+            const scaleW = availableW / imgW;
+            const scaleH = availableH / imgH;
+            
+            // 取最小比例，确保全图在屏幕内完整显示
+            currentZoom = Math.min(scaleW, scaleH, 1.0);
+            updateContainerTransform();
         }
 
         // 缩放控制
         function changeZoom(delta) {
-            currentZoom = Math.min(Math.max(0.3, currentZoom + delta), 3.0);
-            updateContainerTransform();
-        }
-
-        function resetZoom() {
-            currentZoom = 1.0;
+            currentZoom = Math.min(Math.max(0.1, currentZoom + delta), 3.0);
             updateContainerTransform();
         }
 
@@ -687,25 +832,44 @@
 
         function rotateImage(deg) {
             rotationDegree = (rotationDegree + deg) % 360;
-            historyStack = []; // 旋转重置历史
-            renderCanvasBaseImage();
+            textAnnotations = [];
+            selectedTextId = null;
+            resizeAndInitLayers();
+            fitImageToScreen();
         }
 
         function clearCanvasDrawings() {
-            if (confirm("确定要清空当前所有批改笔画与文字吗？")) {
-                pushHistory();
-                renderCanvasBaseImage();
+            if (confirm("确定要清空所有手绘和文字批注吗？")) {
+                drawCtx.clearRect(0, 0, drawingCanvas.width, drawingCanvas.height);
+                textAnnotations = [];
+                selectedTextId = null;
+                renderTextCanvas();
             }
         }
 
+        // 保存批改结果：合成底图、画笔与文字三图层
         async function saveAnnotatedImage() {
             const btn = document.getElementById('saveAnnotateBtn');
             btn.disabled = true;
             btn.innerText = "保存中...";
 
             try {
-                // 导出手绘批改后的图片
-                const annotatedBase64 = canvas.toDataURL('image/jpeg', 0.88);
+                // 取消选中效果再导出
+                selectedTextId = null;
+                renderTextCanvas();
+
+                // 创建临时 Canvas 进行多图层合图
+                const exportCanvas = document.createElement('canvas');
+                exportCanvas.width = bgCanvas.width;
+                exportCanvas.height = bgCanvas.height;
+                const exportCtx = exportCanvas.getContext('2d');
+
+                // 依次将 1.底图 2.手绘 3.文字 叠加
+                exportCtx.drawImage(bgCanvas, 0, 0);
+                exportCtx.drawImage(drawingCanvas, 0, 0);
+                exportCtx.drawImage(textCanvas, 0, 0);
+
+                const annotatedBase64 = exportCanvas.toDataURL('image/jpeg', 0.88);
 
                 const { data: record } = await supabaseClient.from('homework').select('reply').eq('id', currentRecordId).single();
                 let existingReply = record ? (record.reply || '') : '';
